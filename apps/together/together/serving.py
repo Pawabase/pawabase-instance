@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import fcntl
 import logging
 import logging.config
 import multiprocessing
@@ -38,6 +39,19 @@ async def start(name: str, server: Server, context: contextvars.Context, port: s
     return task
 
 
+def claim(service: Service) -> int | None:
+    """Take the folder *service* owns, for as long as this process lives. ``None`` while another process has it."""
+    folder = Path(os.environ.get(service.owns) or "/data")
+    folder.mkdir(parents=True, exist_ok=True)
+    held = os.open(folder / ".running", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(held)
+        return None
+    return held
+
+
 async def run(services: list[Service], ports: dict[str, socket.socket], ready: Callable[[], None]) -> int:
     """Serve until told to stop, or until one of *services* stops by itself. Returns the exit code."""
     stop = asyncio.Event()
@@ -49,9 +63,23 @@ async def run(services: list[Service], ports: dict[str, socket.socket], ready: C
     running: list[tuple[uvicorn.Server, asyncio.Task[None]]] = []
     shipper = shipper_for(SHARED, os.environ)
     code = 0
+    held = {service.name: claim(service) for service in services if service.owns}
+    waiting = [service for service in services if held.get(service.name, 0) is None]
+
+    async def take_over() -> None:
+        """During an update the container before this one still has them. It is stopped once this one answers, and then they start here."""
+        for service in waiting:
+            logger.info("%s runs elsewhere; it starts here when that stops", service.name)
+            while claim(service) is None:
+                await asyncio.sleep(0.2)
+            name, server, context = service.name, *open_service(service)
+            running.append((server, await start(name, server, context, ports.get(name))))
+            logger.info("%s has started here", name)
+        await asyncio.Event().wait()
+
     try:
         # Import all of them before the first one listens: a process that shares its ports would take requests and then keep them waiting for imports.
-        opened = [(service.name, *open_service(service)) for service in services]
+        opened = [(service.name, *open_service(service)) for service in services if service not in waiting]
         for name, server, context in opened:  # one after the other: a small CPU gains nothing from starting them at once, and the later ones ask the first
             starting = asyncio.create_task(start(name, server, context, ports.get(name)))
             await asyncio.wait({starting, told}, return_when=asyncio.FIRST_COMPLETED)
@@ -63,7 +91,13 @@ async def run(services: list[Service], ports: dict[str, socket.socket], ready: C
         ready()
         if shipper is not None:
             await shipper.start()
-        await asyncio.wait({told, *(task for _, task in running)}, return_when=asyncio.FIRST_COMPLETED)
+        taking = asyncio.create_task(take_over()) if waiting else None
+        while not told.done() and not any(task.done() for _, task in running):
+            await asyncio.wait({told, *(task for _, task in running)}, timeout=1 if taking else None, return_when=asyncio.FIRST_COMPLETED)
+            if taking and taking.done():
+                taking.result()
+        if taking:
+            taking.cancel()
         if not told.done():
             ended = next(task for _, task in running if task.done())
             logger.error("%s stopped by itself; stopping the others so that all start again", ended.get_name())
