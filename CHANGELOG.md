@@ -16,6 +16,9 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 - Payments ask a **function** before a checkout starts (`before_start_function`), where they asked a flow.
 - `PAWABASE_OFF` in `.env` is the one place that says which parts a project runs without, for compose, for `docker/vm` and for the all-in-one image. `docker/compose/without-functions.yml` is new.
 - Backups, restores and the move to Postgres take functions along, with their triggers, values and webhooks.
+- **Go back to any minute.** A project's own server can keep every change of its database, on Postgres and on SQLite, and take it back to a moment in the last days (`docker/vm/recovery.sh`). The past is rebuilt beside the running project, which is away only while the two change places, and a restore can be undone. In Studio it is on the Backups page; on Pawabase Cloud it comes with the paid plans.
+- **A Postgres image of our own, `postgres`**, in place of `pgvector/pgvector:pg16`: the same programs (Postgres 16 with pgvector, on the same Debian) without a compiler, Perl and a package manager. 96 MB to download, from 171, with the recovery tools in it. Existing data stays as it is; the database restarts once, when `deploy` is updated.
+- **Postgres takes less memory.** Its cache is a sixteenth of the server's memory, from a fifth: on 4 GB that is 256 MB, from about 800. In our test (a 900 MB database) it was as fast. `PG_SHARED_BUFFERS` in `.env` still sets it.
 - An import from Supabase or Appwrite that stopped half way says so and can be started again.
 
 ## 1.5.0: sign-in email through Cloud (2026-12-26)

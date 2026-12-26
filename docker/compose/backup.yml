@@ -5,7 +5,7 @@ name: pawabase-instance
 
 services:
   backup:
-    image: pgvector/pgvector:pg16
+    image: ${PAWABASE_REGISTRY:-pawabase}/postgres:1.0.0
     restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}

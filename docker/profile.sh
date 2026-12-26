@@ -90,7 +90,8 @@ case "$PAWABASE_PROFILE" in
     default PG_MAX_CONNECTIONS 200; default PG_MAX_WAL 1GB; default PG_PARALLEL 0 ;;
   standard)
     default DB_POOL_SIZE 2; default DB_MAX_OVERFLOW 6
-    default PG_SHARED_BUFFERS "$(atmost $(( MEM_MB / 5 )) 16384)MB"; default PG_CACHE_SIZE "$(( MEM_MB / 2 ))MB"
+    # Small on purpose: Linux keeps the same files in the memory that is free, and gives that up when something else needs it. 128 MB was as fast as 800.
+    default PG_SHARED_BUFFERS "$(atmost "$(atleast $(( MEM_MB / 16 )) 192)" 8192)MB"; default PG_CACHE_SIZE "$(( MEM_MB / 2 ))MB"
     default PG_WORK_MEM "$(atmost "$(atleast $(( MEM_MB / 1024 )) 4)" 64)MB"; default PG_MAINTENANCE_MEM "$(atmost $(( MEM_MB / 32 )) 2048)MB"
     default PG_MAX_CONNECTIONS $(( PROCESSES * 16 + 50 ))   # what every process may open at its busiest
     default PG_MAX_WAL "$(atmost "$(atleast $(( MEM_MB / 8 )) 1024)" 8192)MB"; default PG_PARALLEL "$(atmost $(( CORES / 4 )) 4)" ;;

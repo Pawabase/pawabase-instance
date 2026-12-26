@@ -46,7 +46,7 @@ It reads the container's own CPU and memory limits when it starts and sizes itse
 |---------|------------|--------------|
 | `tiny` | up to 1.5 GB of memory, or less than 1 CPU | one process for all services and background jobs, a 64 MB Postgres cache |
 | `small` | up to 3.5 GB | one process per CPU, each running all services, a 128 MB Postgres cache |
-| `standard` | more | up to 4 CPUs the same, with a fifth of the memory for the Postgres cache. Above that each service gets its own processes: a data API process for every 2 CPUs, one for every 4 for sign-in and realtime |
+| `standard` | more | up to 4 CPUs the same, with a sixteenth of the memory for the Postgres cache. Above that each service gets its own processes: a data API process for every 2 CPUs, one for every 4 for sign-in and realtime |
 
 1 CPU with 1 GB is the smallest we recommend: it uses about 400 MB and starts in about 15 seconds. It also runs on half a CPU, slowly: requests take one to two seconds when busy. Any single setting can be given and then wins, such as `PG_SHARED_BUFFERS=128MB` or `FUNCTIONS_AT_ONCE=8`.
 
