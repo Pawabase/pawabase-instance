@@ -16,7 +16,7 @@ variable "LOGS_VERSION"        { default = "latest" }
 variable "GATEWAY_VERSION"     { default = "latest" }
 variable "STUDIO_VERSION"      { default = "latest" }
 
-group "default" { targets = ["idhub", "tablo", "storage_api", "realtime", "mail", "functions", "control", "logs", "gateway", "studio", "recovery"] }
+group "default" { targets = ["idhub", "tablo", "storage_api", "realtime", "mail", "functions", "control", "logs", "gateway", "studio", "postgres"] }
 
 target "_base" {
   context = "."
@@ -88,11 +88,11 @@ target "studio" {
   tags       = ["${REGISTRY}/studio:${TAG}${SUFFIX}"]
 }
 
-// Keeps the history of a project's database (docker/vm/recovery.sh). Only projects that ask for it run it.
-target "recovery" {
+// The database, with what keeps its history (docker/vm/recovery.sh)
+target "postgres" {
   inherits   = ["_base"]
-  dockerfile = "apps/recovery/Dockerfile"
-  tags       = ["${REGISTRY}/recovery:${TAG}${SUFFIX}"]
+  dockerfile = "apps/postgres/Dockerfile"
+  tags       = ["${REGISTRY}/postgres:${TAG}${SUFFIX}"]
 }
 
 // Not in the default group: it is released on its own (tag pawabase-vX.Y.Z), after the parts it holds.
