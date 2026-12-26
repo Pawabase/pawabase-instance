@@ -108,7 +108,6 @@ case "$1" in
     run_py logs .venv/bin/uvicorn logs.app:app $UV --port 44219 ;;
   services)   # all of them in the same processes (PAWABASE_SHARED, see profile.sh)
     common "$PAWABASE_SHARED"; for part in idhub tablo storage_api realtime mail functions control logs; do "env_$part"; done
-    [ "$PAWABASE_SHARED" = 1 ] || export PAWABASE_OFF="${PAWABASE_OFF:+$PAWABASE_OFF,}functions"   # it owns its database, so only one process can run it: then it has its own
     mkdir -p /data/files; ln -sfn /data/files /srv/apps/together/files
     run_py together .venv/bin/python -m together ;;
   gateway)
