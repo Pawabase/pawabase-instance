@@ -96,7 +96,7 @@ target "postgres" {
 }
 
 // Not in the default group: it is released on its own (tag pawabase-vX.Y.Z), after the parts it holds.
-target "pawabase" {
+target "all_in_one" {
   inherits   = ["_base"]
   dockerfile = "docker/aio/Dockerfile"
   tags       = ["${REGISTRY}/pawabase:${TAG}${SUFFIX}"]
@@ -106,3 +106,13 @@ target "pawabase" {
     MAIL_VERSION = MAIL_VERSION, FUNCTIONS_VERSION = FUNCTIONS_VERSION, CONTROL_VERSION = CONTROL_VERSION, LOGS_VERSION = LOGS_VERSION, GATEWAY_VERSION = GATEWAY_VERSION, STUDIO_VERSION = STUDIO_VERSION,
   }
 }
+
+// The same services without the rest, from the same file: what a small server runs in one container (docker/compose/grouped.yml)
+target "services" {
+  inherits = ["all_in_one"]
+  target   = "services"
+  tags     = ["${REGISTRY}/services:${TAG}${SUFFIX}"]
+}
+
+// Released together, with one version
+group "pawabase" { targets = ["all_in_one", "services"] }
