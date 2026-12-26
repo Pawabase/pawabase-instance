@@ -3,7 +3,7 @@
 One Python process uses one CPU. With two or more, giving each service processes of its own sets CPUs aside that a busy service cannot use, and loads
 the same libraries once per service. Here every process is the same: this one opens the ports and hands them to each, and whichever is free takes the
 next connection. Work that must happen once (schedules, change capture, sweeps) runs in the process that holds its lock (:mod:`gatekit.leader`); the
-others only answer requests and take jobs from the queue.
+others only answer requests and take jobs from the queue. A service that owns its files (``Service.owns``) is served by the first process only.
 
 A process that stops is started again while the others keep answering.
 """
@@ -52,10 +52,10 @@ def share(count: int, services: list[Service]) -> int:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, stop)
 
-    def start() -> tuple[Any, bool]:
+    def start(place: int) -> tuple[Any, bool]:
         """A new process, and whether it came up. Waits for it: they create tables when they start, and take turns doing so."""
         ready = spawn.Event()
-        process = spawn.Process(target=_work, args=(services, ports, ready), name="pawabase")
+        process = spawn.Process(target=_work, args=([s for s in services if place == 0 or not s.owns], ports, ready), name="pawabase")
         process.ready = ready  # type: ignore[attr-defined]  # kept as long as the process: one told to stop early may not have opened it yet
         process.start()
         while process.is_alive() and not stopping and not ready.wait(0.2):
@@ -68,7 +68,7 @@ def share(count: int, services: list[Service]) -> int:
                 continue
             if process is not None:
                 logger.error("process %s stopped (exit code %s); starting another", process.pid, process.exitcode)
-            running[place], up = start()
+            running[place], up = start(place)
             if not up and not stopping:
                 if not any(p is not None and p.is_alive() for p in running):
                     logger.error("no process could start")

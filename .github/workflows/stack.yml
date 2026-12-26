@@ -27,6 +27,7 @@ jobs:
         run: |
           pip install -q cryptography
           python3 bin/setup.py >/dev/null
+          echo GATEWAY_TLS_HOST_PORT=8443 >> .env   # GitHub's own proxy holds 443 on some of its machines
           { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env
             echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
           versions() { python3 -c 'import json,sys; [print(f"{k.upper()}_VERSION={v}") for k, v in json.load(sys.stdin)["parts"].items() if k != "studio"]'; }
@@ -101,6 +102,7 @@ jobs:
         name: What ran
         run: |
           cd /opt/pawabase && cat versions.env RELEASE; tail -60 move.log 2>/dev/null || true
+          echo "who has the gateway's ports:"; sudo ss -tanp '( sport = :443 or sport = :80 )' | head -20
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
           for c in $(docker ps -a --format '{{.Names}} {{.Status}}' | grep -v '(healthy)' | cut -d' ' -f1); do echo "== $c"; docker logs --tail 40 "$c" 2>&1; done
 
@@ -117,6 +119,7 @@ jobs:
         run: |
           pip install -q cryptography
           python3 bin/setup.py >/dev/null
+          echo GATEWAY_TLS_HOST_PORT=8443 >> .env   # GitHub's own proxy holds 443 on some of its machines
           { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env; echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
           sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
           # each part as this code has it: the last whole release may name older ones, which do not know each other yet
@@ -125,12 +128,17 @@ jobs:
             for part in $PARTS; do echo "${part^^}_VERSION=$(jq -r .version "apps/$part/release.json")"; done
             if [ "${{ matrix.engine }}" = sqlite ]; then
               echo PAWABASE_DB=sqlite; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"
-              for name in FLOWRUN_DB_PASSWORD FLOWRUN_SERVICE_KEY; do echo "$name=$(openssl rand -hex 16)"; done   # 1.5.0 and older do not start without
             fi; } > /opt/pawabase/.env
           cp -a compose.yml docker /opt/pawabase/ && jq -r .version docker/vm/release.json > /opt/pawabase/RELEASE
           [ "$(grep -om1 'postgres:[0-9][0-9.]*' compose.yml)" = "postgres:$(jq -r .version apps/postgres/release.json)" ]
           PARTS="$PARTS postgres"   # the database's image; on SQLite it only keeps the history
-          if [ "${{ matrix.engine }}" = sqlite ]; then docker build -q -f apps/postgres/Dockerfile -t "pawabase/postgres:$(jq -r .version apps/postgres/release.json)" .
+          if [ "${{ matrix.engine }}" = sqlite ]; then   # the all-in-one image of this code
+            docker run -d -p 5000:5000 registry:2 >/dev/null; echo DOCKERHUB_ORG=localhost:5000 >> /opt/pawabase/.env
+            args=""; for part in $(jq -r '.parts | keys[]' docker/aio/release.json); do args="$args --build-arg ${part^^}_VERSION=$(jq -r ".parts.$part" docker/aio/release.json)"; done
+            docker build -q -f apps/gateway/Dockerfile -t "pawabase/gateway:$(jq -r .parts.gateway docker/aio/release.json)" .
+            docker build -q -f docker/aio/Dockerfile $args -t "localhost:5000/pawabase:$(jq -r .version docker/aio/release.json)" .
+            docker build -q -f apps/postgres/Dockerfile -t "localhost:5000/postgres:$(jq -r .version apps/postgres/release.json)" .
+            docker push -q "localhost:5000/pawabase:$(jq -r .version docker/aio/release.json)"
           else   # a part that is not out yet is built from here
             for part in $PARTS; do
               image="pawabase/$part:$(jq -r .version "apps/$part/release.json")"
@@ -163,4 +171,73 @@ jobs:
         name: What ran
         run: |
           cd /opt/pawabase; cat recovery.json recovery.log 2>/dev/null | tail -60 || true
+          echo "who has the gateway's ports:"; sudo ss -tanp '( sport = :443 or sport = :80 )' | head -20
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'; docker logs --tail 60 pawabase-recovery 2>&1 || true   # gone once it is turned off
+
+  # A small server: the services in one container. Started, updated while it is used, backed up, and then given more CPUs, which makes them separate.
+  # The images are made here, and come from a registry of this machine's own.
+  grouped:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+        with: {driver: docker}
+      - name: The images
+        run: |
+          docker run -d -p 5000:5000 registry:2 >/dev/null
+          args=""; for part in $(jq -r '.parts | keys[]' docker/aio/release.json); do args="$args --build-arg ${part^^}_VERSION=$(jq -r ".parts.$part" docker/aio/release.json)"; done
+          docker build -q -f apps/gateway/Dockerfile -t "pawabase/gateway:$(jq -r .parts.gateway docker/aio/release.json)" .
+          docker build -q -f docker/aio/Dockerfile --target services $args -t pawabase/services:1 .
+          docker build -q -f apps/postgres/Dockerfile -t "localhost:5000/postgres:$(jq -r .version apps/postgres/release.json)" .
+          version="$(jq -r .version docker/aio/release.json)"
+          for tag in "$version" 1.99.0; do docker tag pawabase/services:1 "localhost:5000/services:$tag"; docker push -q "localhost:5000/services:$tag"; done
+          docker push -q "localhost:5000/postgres:$(jq -r .version apps/postgres/release.json)"
+          for part in $(jq -r '.parts | keys[] | select(. != "studio")' docker/aio/release.json); do
+            tag="$part:$(jq -r ".parts.$part" docker/aio/release.json)"
+            docker image inspect "pawabase/$tag" >/dev/null 2>&1 || docker pull -q "pawabase/$tag"; docker tag "pawabase/$tag" "localhost:5000/$tag"; docker push -q "localhost:5000/$tag"
+          done
+      - name: A new server
+        run: |
+          pip install -q cryptography
+          python3 bin/setup.py >/dev/null
+          echo GATEWAY_TLS_HOST_PORT=8443 >> .env   # GitHub's own proxy holds 443 on some of its machines
+          { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env; echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
+          sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
+          { grep -v '^EDGE_SEED=' .env; echo DOCKERHUB_ORG=localhost:5000; echo PAWABASE_GROUPED=yes; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"
+            jq -r '.parts | to_entries[] | select(.key != "studio") | "\(.key | ascii_upcase)_VERSION=\(.value)"' docker/aio/release.json; } > /opt/pawabase/.env
+          cp -a compose.yml docker /opt/pawabase/ && jq -r .version docker/vm/release.json > /opt/pawabase/RELEASE
+          bash /opt/pawabase/docker/vm/start.sh
+          cat /opt/pawabase/versions.env; [ "$(docker ps -q --filter label=com.docker.compose.project=pawabase-instance | wc -l)" = 5 ]
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+      - name: Use it
+        run: STUDIO_KEY="$(python3 bin/setup.py key service_role 600)" python3 docker/check/smoke.py make studio mail functions
+      - name: Update it while it is used
+        run: |
+          from="$(date -u +%FT%T.%6NZ)"; python3 docker/check/steady.py 60 > /tmp/steady & sleep 3
+          bash /opt/pawabase/docker/vm/rollout.sh pawabase 1.99.0
+          ! bash /opt/pawabase/docker/vm/rollout.sh tablo 9.9.9
+          wait; cat /tmp/steady; grep -q "^data api: 0 failed" /tmp/steady
+          docker exec "$(docker ps -qf name=pawabase-instance-db)" psql -p 24583 -U postgres -d pawabase -c "DELETE FROM notes WHERE created_at >= '$from'"   # each call wrote one
+          [ "$(docker ps -q --filter label=com.docker.compose.project=pawabase-instance | wc -l)" = 5 ]
+      - name: Back it up and put it back
+        run: |
+          cd /opt/pawabase; made="$(bash docker/vm/backup.sh save file:///tmp/backup)"; echo "$made"
+          count() { docker exec "$(docker ps -qf name=pawabase-instance-db)" psql -p 24583 -U postgres -d pawabase -Atc "SELECT count(*) FROM notes"; }
+          was="$(count)"; docker exec "$(docker ps -qf name=pawabase-instance-db)" psql -p 24583 -U postgres -d pawabase -c "DELETE FROM notes"
+          bash docker/vm/backup.sh restore file:///tmp/backup "$(echo "$made" | jq -r .sha256)" postgres; [ "$(count)" = "$was" ]
+      - name: More CPUs, so the services are separate, and back
+        run: |
+          cd /opt/pawabase; back="$(cat versions.env)"
+          set_grouped() { sed -i "s/^PAWABASE_GROUPED=.*/PAWABASE_GROUPED=$1/" .env; }
+          docker tag "localhost:5000/services:$(jq -r .version "$GITHUB_WORKSPACE/docker/aio/release.json")" localhost:5000/services:1.99.0
+          set_grouped no; bash docker/vm/start.sh; cat versions.env; [ -z "$(docker ps -aqf name=instance-services)" ] && [ -n "$(docker ps -qf name=instance-tablo)" ]
+          (cd "$GITHUB_WORKSPACE" && python3 docker/check/smoke.py find functions)
+          echo "$back" > versions.env; set_grouped yes; bash docker/vm/start.sh; [ -z "$(docker ps -aqf name=instance-tablo)" ]
+          for service in idhub tablo storage_api realtime mail functions control logs; do curl -fsS --retry 20 --retry-all-errors --retry-delay 1 -o /dev/null -H "apikey: $SECRET_KEY" "http://localhost/healthz/$service"; done
+      - if: always()
+        name: What ran
+        run: |
+          echo "who has the gateway's ports:"; sudo ss -tanp '( sport = :443 or sport = :80 )' | head -20
+          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+          docker logs --tail 60 "$(docker ps -aqf name=instance-services | head -1)" 2>&1 || true

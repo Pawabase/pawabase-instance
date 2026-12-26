@@ -12,3 +12,9 @@ services:
     environment:
       CONTROL_MAIL_URL: ""
       CONTROL_OFF: ${PAWABASE_OFF:-mail}
+  services:
+    environment:
+      CONTROL_MAIL_URL: ""
+      CONTROL_OFF: ${PAWABASE_OFF:-mail}
+      TABLO_OFF: ${PAWABASE_OFF:-mail}
+      PAWABASE_OFF: ${PAWABASE_OFF:-mail}

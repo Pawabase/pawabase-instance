@@ -31,6 +31,7 @@ Later files win. Overlays are independent unless noted, so combine freely. Relat
 | `prod.yml` | A server that stays up (Mail runs with `--profile mail`): json-file log rotation, memory and CPU limits, `no-new-privileges`, all capabilities dropped, read-only root filesystem with a tmpfs `/tmp`. | `PAWABASE_MEM_<SERVICE>` (for example `PAWABASE_MEM_TABLO=1g`) |
 | `scale.yml` | More than one copy of idhub, tablo, storage_api and control. Their host ports are released and the gateway balances across the replicas. | `docker compose ... up -d --scale tablo=3` |
 | `s3.yml` | Files in your own S3-compatible store instead of the local volume. | `OBJECTS_ENDPOINT` and `OBJECTS_BUCKET` (both required), `OBJECTS_REGION`, `OBJECTS_ACCESS_KEY`, `OBJECTS_SECRET_KEY` |
+| `grouped.yml` | The eight services in one container, for one or two CPUs. `docker/vm` adds it by itself. | `PAWABASE_VERSION`, `PAWABASE_SHARED` |
 | `public.yml` | The gateway reachable from the internet on 80 and 443. Put your certificate in `docker/certs`. | `BIND_ADDRESS`, `GATEWAY_HOST_PORT` |
 | `backup.yml` | A sidecar that runs `pg_dump` on a schedule and copies the files volume into the `backups` volume. | see the top of `backup/backup.sh` |
 | `monitoring.yml` | cAdvisor, Prometheus and Grafana (provisioned with an instance dashboard). | `GRAFANA_PORT` |

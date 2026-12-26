@@ -21,6 +21,7 @@ from gatekit.together import context_of, current_service, separate
 from tortoise.backends.base import executor
 
 from together.services import COMMON, SERVICES, Server, chosen
+from together.serving import claim
 
 HERE = Path(__file__).resolve().parents[1]
 REDIS = os.environ.get("TOGETHER_TEST_REDIS")
@@ -40,6 +41,15 @@ def test_everything_a_service_needs_is_installed_here():
 def test_every_service_has_its_own_port_and_parts_can_be_left_out():
     assert len({s.port for s in SERVICES}) == len(SERVICES) == 8 and (SERVICES[0].name, SERVICES[-1].name) == ("idhub", "control")
     assert [s.name for s in chosen("studio, realtime,mail,functions")] == ["idhub", "logs", "tablo", "storage_api", "control"]
+
+
+def test_a_service_that_owns_its_files_runs_once(tmp_path, monkeypatch):
+    functions = next(s for s in SERVICES if s.owns)
+    monkeypatch.setenv(functions.owns, str(tmp_path / "functions"))
+    first = claim(functions)
+    assert first is not None and claim(functions) is None
+    os.close(first)  # what the end of a process does
+    assert claim(functions) is not None
 
 
 def test_each_service_remembers_its_own_statements():
@@ -90,13 +100,13 @@ def test_all_of_them_start_talk_to_each_other_and_stop(tmp_path, count):
         prefix = service.name.upper()
         env |= {f"{prefix}_DATABASE_URL": f"sqlite://{tmp_path}/db", f"{prefix}_GENERATE_SCHEMAS": "true", f"{prefix}_REDIS_URL": str(REDIS), f"{prefix}_SECRET": "s" * 40,
                 **{f"{prefix}_{other.name.upper()}_URL": f"http://127.0.0.1:{other.port}" for other in SERVICES}, f"{prefix}_DATA_URL": f"sqlite://{tmp_path}/db", f"{prefix}_ISSUER": "http://localhost", f"{prefix}_PUBLIC_URL": "http://localhost"}  # fmt: skip
-    env |= {"PAWABASE_SHARED": str(count), "FUNCTIONS_DATA": str(tmp_path / "functions"), "FUNCTIONS_SPIN": "", "PAWABASE_OFF": "" if count == 1 else "functions", "IDHUB_ADMIN_TOKEN": "a" * 24, "IDHUB_EDGE_PUBLIC_KEYS": made["EDGE_PUBLIC_KEYS"]}
+    env |= {"PAWABASE_SHARED": str(count), "FUNCTIONS_DATA": str(tmp_path / "functions"), "FUNCTIONS_SPIN": "", "IDHUB_ADMIN_TOKEN": "a" * 24, "IDHUB_EDGE_PUBLIC_KEYS": made["EDGE_PUBLIC_KEYS"]}
     said = tmp_path / "out.txt"
     with said.open("w") as out:
         process = subprocess.Popen([sys.executable, "-m", "together"], cwd=tmp_path, env=env, stdout=out, stderr=subprocess.STDOUT)
         try:
             until = time.monotonic() + 60
-            waiting = {s.name: s.port for s in chosen(env["PAWABASE_OFF"])}
+            waiting = {s.name: s.port for s in SERVICES}
             while waiting and time.monotonic() < until and process.poll() is None:
                 for name, port in list(waiting.items()):
                     with contextlib.suppress(httpx.HTTPError):

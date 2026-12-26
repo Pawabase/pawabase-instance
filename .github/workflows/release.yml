@@ -87,9 +87,12 @@ jobs:
       - name: One tag for both architectures
         run: |
           part="${{ needs.check.outputs.part }}"; version="${{ needs.check.outputs.version }}"
-          tags="-t $REGISTRY/$part:$version"
-          case "$version" in *-*) ;; *) tags="$tags -t $REGISTRY/$part:latest" ;; esac   # a pre-release never becomes latest
-          docker buildx imagetools create $tags "$REGISTRY/$part:$version-amd64" "$REGISTRY/$part:$version-arm64"
+          images="$part"; [ "$part" != pawabase ] || images="pawabase services"   # the all-in-one image, and the services alone
+          for image in $images; do
+            tags="-t $REGISTRY/$image:$version"
+            case "$version" in *-*) ;; *) tags="$tags -t $REGISTRY/$image:latest" ;; esac   # a pre-release never becomes latest
+            docker buildx imagetools create $tags "$REGISTRY/$image:$version-amd64" "$REGISTRY/$image:$version-arm64"
+          done
 
   release:
     needs: [check, join, stack]

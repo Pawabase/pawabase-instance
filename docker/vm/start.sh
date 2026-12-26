@@ -28,7 +28,9 @@ if single; then
   cp versions.env .versions.good
   exit 0
 fi
+layout; . docker/vm/lib.sh   # it says which containers there are
 $COMPOSE pull --quiet
+left_out
 database_up
-$COMPOSE up -d --no-build --wait --wait-timeout 600
+$COMPOSE up -d --no-build --remove-orphans --wait --wait-timeout 600
 cp versions.env .versions.good

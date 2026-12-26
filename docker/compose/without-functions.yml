@@ -12,3 +12,9 @@ services:
     environment:
       CONTROL_FUNCTIONS_URL: ""
       CONTROL_OFF: ${PAWABASE_OFF:-functions}
+  services:
+    environment:
+      CONTROL_FUNCTIONS_URL: ""
+      CONTROL_OFF: ${PAWABASE_OFF:-functions}
+      TABLO_OFF: ${PAWABASE_OFF:-functions}
+      PAWABASE_OFF: ${PAWABASE_OFF:-functions}

@@ -89,6 +89,14 @@ services:
     cap_drop: [ALL]
     read_only: true
     tmpfs: ["/tmp"]
+  services:
+    <<: *hardened
+    mem_limit: ${PAWABASE_MEM_SERVICES:-1536m}
+    cpus: ${PAWABASE_CPU_SERVICES:-2.0}
+    pids_limit: 1024
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
   gateway:
     <<: *hardened
     mem_limit: ${PAWABASE_MEM_GATEWAY:-256m}
