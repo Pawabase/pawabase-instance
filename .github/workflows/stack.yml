@@ -101,6 +101,7 @@ jobs:
         name: What ran
         run: |
           cd /opt/pawabase && cat versions.env RELEASE; tail -60 move.log 2>/dev/null || true
+          echo "who has the gateway's ports:"; sudo ss -tanp '( sport = :443 or sport = :80 )' | head -20
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
           for c in $(docker ps -a --format '{{.Names}} {{.Status}}' | grep -v '(healthy)' | cut -d' ' -f1); do echo "== $c"; docker logs --tail 40 "$c" 2>&1; done
 
@@ -168,6 +169,7 @@ jobs:
         name: What ran
         run: |
           cd /opt/pawabase; cat recovery.json recovery.log 2>/dev/null | tail -60 || true
+          echo "who has the gateway's ports:"; sudo ss -tanp '( sport = :443 or sport = :80 )' | head -20
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'; docker logs --tail 60 pawabase-recovery 2>&1 || true   # gone once it is turned off
 
   # A small server: the services in one container. Started, updated while it is used, backed up, and then given more CPUs, which makes them separate.
@@ -181,6 +183,7 @@ jobs:
         with: {driver: docker}
       - name: The images
         run: |
+          echo "on 443 before anything runs:"; sudo ss -tanp 'sport = :443'
           docker run -d -p 5000:5000 registry:2 >/dev/null
           args=""; for part in $(jq -r '.parts | keys[]' docker/aio/release.json); do args="$args --build-arg ${part^^}_VERSION=$(jq -r ".parts.$part" docker/aio/release.json)"; done
           docker build -q -f apps/gateway/Dockerfile -t "pawabase/gateway:$(jq -r .parts.gateway docker/aio/release.json)" .
@@ -233,5 +236,6 @@ jobs:
       - if: always()
         name: What ran
         run: |
+          echo "who has the gateway's ports:"; sudo ss -tanp '( sport = :443 or sport = :80 )' | head -20
           docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'; docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
           docker logs --tail 60 "$(docker ps -aqf name=instance-services | head -1)" 2>&1 || true
