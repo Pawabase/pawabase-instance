@@ -27,6 +27,7 @@ jobs:
         run: |
           pip install -q cryptography
           python3 bin/setup.py >/dev/null
+          echo GATEWAY_TLS_HOST_PORT=8443 >> .env   # GitHub's own proxy holds 443 on some of its machines
           { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env
             echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
           versions() { python3 -c 'import json,sys; [print(f"{k.upper()}_VERSION={v}") for k, v in json.load(sys.stdin)["parts"].items() if k != "studio"]'; }
@@ -118,6 +119,7 @@ jobs:
         run: |
           pip install -q cryptography
           python3 bin/setup.py >/dev/null
+          echo GATEWAY_TLS_HOST_PORT=8443 >> .env   # GitHub's own proxy holds 443 on some of its machines
           { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env; echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
           sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
           # each part as this code has it: the last whole release may name older ones, which do not know each other yet
@@ -183,7 +185,6 @@ jobs:
         with: {driver: docker}
       - name: The images
         run: |
-          echo "on 443 before anything runs:"; sudo ss -tanp 'sport = :443'
           docker run -d -p 5000:5000 registry:2 >/dev/null
           args=""; for part in $(jq -r '.parts | keys[]' docker/aio/release.json); do args="$args --build-arg ${part^^}_VERSION=$(jq -r ".parts.$part" docker/aio/release.json)"; done
           docker build -q -f apps/gateway/Dockerfile -t "pawabase/gateway:$(jq -r .parts.gateway docker/aio/release.json)" .
@@ -200,6 +201,7 @@ jobs:
         run: |
           pip install -q cryptography
           python3 bin/setup.py >/dev/null
+          echo GATEWAY_TLS_HOST_PORT=8443 >> .env   # GitHub's own proxy holds 443 on some of its machines
           { sed -n 's/^PUBLISHABLE_KEY=/PUBLISHABLE_KEY=/p' .env; echo "SECRET_KEY=$(python3 bin/setup.py key service_role)"; } >> "$GITHUB_ENV"
           sudo mkdir -p /opt/pawabase && sudo chown "$USER" /opt/pawabase
           { grep -v '^EDGE_SEED=' .env; echo DOCKERHUB_ORG=localhost:5000; echo PAWABASE_GROUPED=yes; echo "PAWABASE_VERSION=$(jq -r .version docker/aio/release.json)"
