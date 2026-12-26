@@ -1,7 +1,17 @@
+# Postgres
+
+The project's database: Postgres 16 with pgvector, and the tools that keep its history. The programs come from `pgvector/pgvector:pg16`, and `slim.sh`
+takes them out with only the libraries they load, so the image is 96 MB to download, from 171.
+
+- **Security updates**: raise the version in `release.json` and in `compose.yml`, and release it. The build takes the newest `pg16`.
+- **The Debian release must stay the same** as the one existing databases were made on. Text indexes depend on its C library: on another one (or on
+  Alpine) they have to be rebuilt.
+- The version is written in `compose.yml`, not in `versions.env`, so it changes only with a `deploy` release: a new one restarts the database.
+
 # Recovery
 
-Keeps every change of a project's database, so the project can go back to any minute of the last days. One small container beside the project, only on
-projects that have it on. On Pawabase Cloud it comes with the paid plans.
+Keeps every change of a project's database, so the project can go back to any minute of the last days. It is this same image with another job, in a container of its own beside the project,
+only on projects that have it on: a restore stops the database, and this has to go on. On Pawabase Cloud it comes with the paid plans.
 
 | | Postgres | SQLite |
 |---|---|---|
@@ -9,7 +19,7 @@ projects that have it on. On Pawabase Cloud it comes with the paid plans.
 | What sends them | WAL-G, once a minute | Litestream, once a minute |
 | A full copy | once a day | once a day |
 | Goes back to | any second | any minute |
-| Memory, when idle | about 60 MB | about 25 MB |
+| Memory, when idle | about 45 MB | about 20 MB |
 
 The Functions service's own SQLite file is kept either way. Uploaded files and request logs are not part of it.
 
@@ -37,10 +47,9 @@ themselves; `RECOVERY_ENDPOINT`, `RECOVERY_ACCESS_KEY` and `RECOVERY_SECRET_KEY`
 ## Working on it
 
 ```sh
-cd apps/recovery && uv run pytest                                  # histories, and a swap cut short at every step
-docker buildx bake -f docker/bake.hcl recovery --load
-apps/recovery/tests/live.sh postgres                               # the real thing against a local store; also: sqlite
+cd apps/postgres && uv run pytest                                  # histories, and a swap cut short at every step
+docker buildx bake -f docker/bake.hcl postgres --load
+apps/postgres/tests/live.sh postgres                               # the real thing against a local store; also: sqlite
 ```
 
-`docker/check/recovery.py` runs the server scripts on a whole server; CI does it for both databases. Postgres here must be the version in `compose.yml`.
-After releasing a new version, set `RECOVERY_VERSION` in `docker/vm/lib.sh`.
+`docker/check/recovery.py` runs the server scripts on a whole server; CI does it for both databases.
