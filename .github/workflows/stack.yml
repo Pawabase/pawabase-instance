@@ -214,7 +214,7 @@ jobs:
         run: STUDIO_KEY="$(python3 bin/setup.py key service_role 600)" python3 docker/check/smoke.py make studio mail functions
       - name: Update it while it is used
         run: |
-          from="$(date -u +%FT%TZ)"; python3 docker/check/steady.py 60 > /tmp/steady & sleep 3
+          from="$(date -u +%FT%T.%6NZ)"; python3 docker/check/steady.py 60 > /tmp/steady & sleep 3
           bash /opt/pawabase/docker/vm/rollout.sh pawabase 1.99.0
           ! bash /opt/pawabase/docker/vm/rollout.sh tablo 9.9.9
           wait; cat /tmp/steady; grep -q "^data api: 0 failed" /tmp/steady
