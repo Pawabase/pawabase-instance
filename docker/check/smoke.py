@@ -96,7 +96,11 @@ def function(suffix: str, table: str) -> None:
     check("deploy a function", answer[0] == 201, answer)
     answer = call("PATCH", f"/functions/v1/manage/functions/{name}", {"admin": True})
     check("let it write", answer[0] in range(200, 300), answer)
-    answer = call("POST", f"/functions/v1/{name}", {}, key=PUBLIC)
+    for _ in range(60):  # on a slow machine the runtime is still being made ready, and it says so
+        answer = call("POST", f"/functions/v1/{name}", {}, key=PUBLIC)
+        if answer[0] != 503 or not isinstance(answer[1], dict) or answer[1].get("error") != "starting":
+            break
+        time.sleep(1)
     check("call it", answer == (200, {"by": "call"}), answer)
     answer = call("POST", "/webhooks/v1/manage/incoming-webhooks", {"name": name, "kind": "none"})
     check("receive a webhook at an address", answer[0] == 201, answer)
