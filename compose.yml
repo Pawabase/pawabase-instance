@@ -94,7 +94,7 @@ services:
     build: {context: ., dockerfile: apps/idhub/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/idhub:${IDHUB_VERSION:-latest}
     ports: ["127.0.0.1:${IDHUB_HOST_PORT:-38471}:38471"]
-    environment:
+    environment: &idhub_environment
       WEB_CONCURRENCY: ${IDHUB_WORKERS:-3}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -128,7 +128,7 @@ services:
     build: {context: ., dockerfile: apps/tablo/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/tablo:${TABLO_VERSION:-latest}
     ports: ["127.0.0.1:${TABLO_HOST_PORT:-29653}:29653"]
-    environment:
+    environment: &tablo_environment
       WEB_CONCURRENCY: ${TABLO_WORKERS:-5}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -149,7 +149,7 @@ services:
     build: {context: ., dockerfile: apps/storage_api/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/storage_api:${STORAGE_API_VERSION:-latest}
     ports: ["127.0.0.1:${STORAGE_API_HOST_PORT:-35219}:35219"]
-    environment:
+    environment: &storage_api_environment
       WEB_CONCURRENCY: ${STORAGE_API_WORKERS:-1}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -180,7 +180,7 @@ services:
     build: {context: ., dockerfile: apps/realtime/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/realtime:${REALTIME_VERSION:-latest}
     ports: ["127.0.0.1:${REALTIME_HOST_PORT:-41827}:41827"]
-    environment:
+    environment: &realtime_environment
       WEB_CONCURRENCY: ${REALTIME_WORKERS:-4}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -199,7 +199,7 @@ services:
     <<: *service
     build: {context: ., dockerfile: apps/functions/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/functions:${FUNCTIONS_VERSION:-latest}
-    environment:
+    environment: &functions_environment
       EDGE_PUBLIC_KEYS: ${EDGE_PUBLIC_KEYS:-}
       LOGS_URL: http://logs:44219
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -229,7 +229,7 @@ services:
     build: {context: ., dockerfile: apps/mail/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/mail:${MAIL_VERSION:-latest}
     ports: ["127.0.0.1:${MAIL_HOST_PORT:-33917}:33917"]
-    environment:
+    environment: &mail_environment
       WEB_CONCURRENCY: ${MAIL_WORKERS:-1}   # processes of this service; any of them may send, and a message is only ever taken by one
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -258,7 +258,7 @@ services:
     build: {context: ., dockerfile: apps/control/Dockerfile}
     image: ${PAWABASE_REGISTRY:-pawabase}/control:${CONTROL_VERSION:-latest}
     ports: ["127.0.0.1:${CONTROL_HOST_PORT:-31748}:31748"]
-    environment:
+    environment: &control_environment
       WEB_CONCURRENCY: ${CONTROL_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_URL: http://logs:44219   # what this service did goes to the logs service on this instance
       LOGS_TOKEN: ${LOGS_TOKEN:?}
@@ -285,7 +285,7 @@ services:
     image: ${PAWABASE_REGISTRY:-pawabase}/logs:${LOGS_VERSION:-latest}
     depends_on:
       db: {condition: service_healthy}
-    environment:
+    environment: &logs_environment
       WEB_CONCURRENCY: ${LOGS_WORKERS:-2}   # processes of this service; background work runs in one of them (gatekit.leader)
       LOGS_DATABASE_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@pgbouncer:6432/pawabase
       LOGS_LEADER_URL: postgres://logs:${LOGS_DB_PASSWORD:?}@db:24583/pawabase   # the leader lock is a session lock: it needs a connection straight to the database
@@ -296,6 +296,23 @@ services:
       LOGS_REQUESTS_DAYS: ${LOGS_DAYS:-7}
       LOGS_LOGS_DAYS: ${LOGS_DAYS:-7}
     volumes: ["frontlogs:/front-logs", "pglogs:/pg-logs:ro", "pgblogs:/pgb-logs:ro"]
+
+  # All eight services above in one container, which run in the same processes: one for each CPU, about 220 MB, where separately they take 600 MB and more.
+  # For servers with one or two CPUs, with docker/compose/grouped.yml, which leaves the eight out. It answers to their names, so nothing else notices.
+  services:
+    <<: *service
+    profiles: ["grouped"]
+    build: {context: ., dockerfile: docker/aio/Dockerfile, target: services}
+    image: ${PAWABASE_REGISTRY:-pawabase}/services:${PAWABASE_VERSION:-latest}
+    environment:
+      <<: [*idhub_environment, *tablo_environment, *storage_api_environment, *realtime_environment, *functions_environment, *mail_environment, *control_environment, *logs_environment]
+      WEB_CONCURRENCY: ${PAWABASE_SHARED:-1}
+      PAWABASE_SHARED: ${PAWABASE_SHARED:-1}   # processes, each running all of them
+      PAWABASE_OFF: ${PAWABASE_OFF:-}
+      FUNCTIONS_DATA: /data/functions
+      MALLOC_ARENA_MAX: "2"
+    volumes: ["files:/data/files", "functions:/data/functions", "frontlogs:/front-logs", "pglogs:/pg-logs:ro", "pgblogs:/pgb-logs:ro"]
+    networks: {default: {aliases: [idhub, tablo, storage_api, realtime, functions, mail, control, logs]}}
 
   # Studio for this instance, served by the instance itself. Optional: `docker compose --profile studio up -d` (or `make studio`).
   # Self-hosted sign-in: the operator password (ADMIN_TOKEN) is checked here and exchanged for a ten-minute key signed with EDGE_SEED, which no other
