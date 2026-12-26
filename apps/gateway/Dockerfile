@@ -17,6 +17,7 @@ CMD ["--providers.file.directory=/etc/traefik/dynamic", "--providers.file.watch=
      "--entrypoints.web.transport.respondingTimeouts.idleTimeout=600s", "--entrypoints.websecure.transport.respondingTimeouts.idleTimeout=600s", \
      "--entrypoints.ping.address=:8082", "--ping.entryPoint=ping", \
      "--serversTransport.forwardingTimeouts.idleConnTimeout=30s", \
+     "--serversTransport.forwardingTimeouts.dialTimeout=2s", \
      "--accesslog=true", "--accesslog.format=json", "--accesslog.filepath=/front-logs/access.log", \
      "--accesslog.fields.defaultmode=keep", "--accesslog.fields.headers.defaultmode=drop", \
      "--accesslog.fields.headers.names.User-Agent=keep", "--accesslog.fields.headers.names.X-Forwarded-For=keep", \
