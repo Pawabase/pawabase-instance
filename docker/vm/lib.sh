@@ -47,8 +47,40 @@ run_single() {   # replaces the container; the project is away for the seconds i
   for _ in $(seq 1 "${1:-180}"); do curl -fs -m 5 -o /dev/null http://127.0.0.1/status && return 0; sleep 1; done
   docker logs --tail 40 pawabase >&2; return 1
 }
+
+# Grouped: on one or two CPUs the eight services run in one container (`services`, docker/compose/grouped.yml) and share their processes, which takes a
+# third of the memory. Its version is PAWABASE_VERSION; the gateway keeps its own. Which of the two a server is stands in versions.env (GROUPED=yes) and is
+# decided when it starts, so a server that was given more CPUs changes at its next start. PAWABASE_GROUPED=yes or no in .env decides instead.
+grouped() { [ -n "${GROUPED:-}" ] || { ! single && grep -q '^GROUPED=yes' versions.env 2>/dev/null; }; }   # GROUPED: a move to Postgres, before it is one
+should_group() {
+  case "$(env_value PAWABASE_GROUPED)" in yes) ;; no) return 1 ;; *) [ "$(nproc)" -le 2 ] || return 1 ;; esac
+  local version; version="$(installed_version pawabase)"   # nobody said which: a server from before this existed
+  [ -n "$version" ] && [ "$(printf '1.6.0\n%s\n' "$version" | sort -V | head -1)" = 1.6.0 ]   # the first with that image
+}
+part_versions() { tr -d ' \n' | sed 's/.*"parts":{\([^}]*\)}.*/\1/' | tr ',' '\n' | tr -d '"' | grep -v '^studio:'; }   # a release.json: idhub:1.4.0, one a line
+group() { { grep -E '^(PAWABASE|GATEWAY)_VERSION=' versions.env; echo GROUPED=yes; } > versions.env.new; mv versions.env.new versions.env; }
+separate() {   # each part of the release it was on, by itself
+  local image part version; image="$(env_value PAWABASE_REGISTRY)/services:$(installed_version pawabase)"
+  docker run --rm --entrypoint cat "$image" /aio/release.json | part_versions | while IFS=: read -r part version; do
+    [ "$part" = gateway ] || set_version "$part" "$version"
+  done
+  sed -i -e '/^PAWABASE_VERSION=/d' -e '/^GROUPED=/d' versions.env
+}
+layout() {   # when the server starts, before anything runs
+  if should_group; then grouped || group
+  elif grouped; then separate
+  else sed -i '/^PAWABASE_VERSION=/d' versions.env; fi
+}
+left_out() {   # containers of the other layout: compose leaves those of a profile it was not asked for
+  local wanted id service; wanted=" $($COMPOSE config --services | tr '\n' ' ') "
+  docker ps -a --filter label=com.docker.compose.project=pawabase-instance --format '{{.ID}} {{.Label "com.docker.compose.service"}}' | while read -r id service; do
+    case "$wanted" in *" $service "*) ;; *) docker stop -t 30 "$id" >/dev/null; docker rm "$id" >/dev/null ;; esac
+  done
+}
+! grouped || COMPOSE="$COMPOSE -f docker/compose/grouped.yml"
 functions_copy() {   # what Functions keeps outside the database (code, values, schedules, webhooks): "save" to stdout, "load" from stdin
   if single; then docker exec -i pawabase sh -c "set -a; . /data/.env; set +a; cd /srv/apps/functions && .venv/bin/python -m functions.copy $1"
+  elif grouped; then $COMPOSE exec -T -w /srv/apps/functions services .venv/bin/python -m functions.copy "$1"
   else $COMPOSE exec -T functions .venv/bin/python -m functions.copy "$1"; fi
 }
 # Point in time recovery (docker/vm/recovery.sh), on the projects that have a recovery.env. It is the database's own image doing its other job, in a
@@ -75,6 +107,7 @@ detached() {   # $1: a name, $2: a command. In a unit of its own where there is 
 }
 move_clear() {   # what a move to Postgres that did not finish has left (docker/vm/move.sh). A project on SQLite has nothing else here
   single || return 0
+  docker ps -aq --filter label=com.docker.compose.project=pawabase-instance | xargs -r docker rm -f >/dev/null 2>&1 || true   # of either layout
   $COMPOSE down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || true
 }
 small_swap() {   # a server with about 1 GB (or less than $1 MB): somewhere to put what is not in use, so a busy moment does not stop the project

@@ -37,13 +37,14 @@ waiting() {   # events the services have not all read yet
 }
 
 move() {
-  local began away image services report
+  local began away image services report GROUPED=
   began=$(date +%s); image="$(single_image)"
+  if should_group; then GROUPED=yes; COMPOSE="$COMPOSE -f docker/compose/grouped.yml"; fi
   . docker/vm/sizes.sh
   step "Getting ready"
   move_clear; small_swap 3500; docker_login
-  docker exec pawabase cat /aio/release.json | tr -d ' \n' | sed 's/.*"parts":{\([^}]*\)}.*/\1/' | tr ',' '\n' | tr -d '"' | while IFS=: read -r part version; do
-    [ "$part" = studio ] || ! runs "$part" || set_version "$part" "$version"
+  docker exec pawabase cat /aio/release.json | part_versions | while IFS=: read -r part version; do
+    if grouped; then [ "$part" != gateway ] || set_version gateway "$version"; else ! runs "$part" || set_version "$part" "$version"; fi
   done
   $COMPOSE pull --quiet
   step "Making the new database"
@@ -73,7 +74,7 @@ move() {
   step "Starting your project"
   docker rm pawabase >/dev/null   # it holds the ports; run_single makes it again from the volume
   $COMPOSE up -d --no-build --wait --wait-timeout 300
-  sed -i 's/^PAWABASE_DB=.*/PAWABASE_DB=postgres/' .env
+  sed -i 's/^PAWABASE_DB=.*/PAWABASE_DB=postgres/' .env; layout
   cp versions.env .versions.good
   recovery_resume again
   write "{\"state\": \"done\", \"seconds\": $(( $(date +%s) - began )), \"away\": $(( $(date +%s) - away )), \"at\": $(date +%s), \"report\": $report}"

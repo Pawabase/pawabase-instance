@@ -13,7 +13,7 @@ connections=$(( 100 + cores * 25 )); [ "$connections" -le 1000 ] || connections=
 export PG_MAX_CONNECTIONS="${PG_MAX_CONNECTIONS:-$connections}"
 export PGBOUNCER_MAX_DB_CONNECTIONS="${PGBOUNCER_MAX_DB_CONNECTIONS:-$(( PG_MAX_CONNECTIONS - 40 ))}"   # the rest: LISTEN, the leader locks, a person with psql
 export PGBOUNCER_POOL_SIZE="${PGBOUNCER_POOL_SIZE:-$(( PGBOUNCER_MAX_DB_CONNECTIONS / 3 ))}"
-PAWABASE_SHARED=0   # each service is a container of its own
+grouped || PAWABASE_SHARED=0   # each service is a container of its own
 . docker/profile.sh >/dev/null
 
 # Ceilings: they stop one runaway part from taking the server down; they are not reserved. About 300 MB a process, never under what each part had before.
@@ -25,6 +25,9 @@ ceiling TABLO "$TABLO_WORKERS" 1024
 for part in IDHUB REALTIME CONTROL LOGS; do count="${part}_WORKERS"; ceiling "$part" "${!count}" 768; done
 ceiling STORAGE_API "$STORAGE_API_WORKERS" 512
 ceiling MAIL "$MAIL_WORKERS" 512
+if grouped; then   # all of them, and the functions they run: what Postgres and the rest of the server leave
+  default PAWABASE_MEM_SERVICES "$(atleast $(( MEM_MB * 70 / 100 )) 640)m"; default PAWABASE_CPU_SERVICES "$cores"
+fi
 default PAWABASE_MEM_FUNCTIONS "$(atleast $(( 250 + FUNCTIONS_AT_ONCE * 32 )) 512)m"   # few calls use all the memory they may
 default PAWABASE_CPU_GATEWAY "$cores"
 default PAWABASE_PIDS "$(atleast $(( cores * 64 )) 512)"
