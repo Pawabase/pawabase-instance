@@ -9,7 +9,7 @@
 #   recovery.sh mend               after a restart of the server: a restore that was cut short is undone
 #   recovery.sh up                 the container again, on this version
 #
-# It is one small container beside the project (apps/recovery), only on projects that have it on. The past is made next to the running project, which
+# It is one small container beside the project (apps/postgres/recovery, in the database's own image), only on projects that have it on. The past is made next to the running project, which
 # is then away while the two change places. Whatever fails, the project ends as it was. Uploaded files and request logs do not go back.
 set -euo pipefail
 cd /opt/pawabase

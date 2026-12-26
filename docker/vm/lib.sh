@@ -51,19 +51,20 @@ functions_copy() {   # what Functions keeps outside the database (code, values, 
   if single; then docker exec -i pawabase sh -c "set -a; . /data/.env; set +a; cd /srv/apps/functions && .venv/bin/python -m functions.copy $1"
   else $COMPOSE exec -T functions .venv/bin/python -m functions.copy "$1"; fi
 }
-# Point in time recovery (docker/vm/recovery.sh): a container of its own, on the projects that have a recovery.env. It is released on its own (recovery-v*).
-RECOVERY_VERSION=1.0.0
+# Point in time recovery (docker/vm/recovery.sh), on the projects that have a recovery.env. It is the database's own image doing its other job, in a
+# container of its own: a restore stops the database, and this goes on.
 recovery_on() { [ -s recovery.env ]; }
-recovery() { docker exec pawabase-recovery python3 -m recovery "$@"; }
+recovery() { docker exec pawabase-recovery recovery "$@"; }
 recovery_up() {
-  local image where; image="$(env_value PAWABASE_REGISTRY)/recovery:$RECOVERY_VERSION"
+  local image where; image="$(env_value PAWABASE_REGISTRY)/$(grep -om1 'postgres:[0-9][0-9.]*' compose.yml)"
   docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image" >/dev/null
   docker rm -fv pawabase-recovery >/dev/null 2>&1 || true
   if single; then where=(-e RECOVERY_ENGINE=sqlite -v pawabase-data:/data --memory 256m)
   else where=(-e RECOVERY_ENGINE=postgres --network pawabase-instance_default -v pawabase-instance_db:/var/lib/postgresql/data -v pawabase-instance_functions:/functions --memory 512m); fi
   # it signs in to the store with the token this project has for its files
   POSTGRES_PASSWORD="$(env_value POSTGRES_PASSWORD)" RECOVERY_TOKEN="$(env_value FILES_TOKEN)" docker run -d --name pawabase-recovery --restart unless-stopped --init --security-opt no-new-privileges:true \
-    --log-opt max-size=10m --log-opt max-file=2 --cpu-shares 256 --env-file recovery.env -e POSTGRES_PASSWORD -e RECOVERY_TOKEN -v pawabase-recovery:/state "${where[@]}" "$image" >/dev/null
+    --log-opt max-size=10m --log-opt max-file=2 --cpu-shares 256 --env-file recovery.env -e POSTGRES_PASSWORD -e RECOVERY_TOKEN -v pawabase-recovery:/state "${where[@]}" \
+    --entrypoint recovery --stop-signal SIGTERM --health-cmd "test -e /state/status.json" --health-interval 30s --health-start-period 60s "$image" watch >/dev/null
 }
 # Around anything that replaces the database's files. Trouble here never stops what the caller does: the history just begins again.
 recovery_pause() { ! recovery_on || recovery "${1:-forget}" >/dev/null 2>&1 || true; }

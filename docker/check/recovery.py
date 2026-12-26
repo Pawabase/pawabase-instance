@@ -111,7 +111,7 @@ answers()
 
 print("== the server restarts just after the data was swapped")
 script_state = json.dumps({"state": "running", "step": "Putting it in place", "moment": good, "since": 0})
-tool = "docker exec pawabase-recovery python3 -m recovery"
+tool = "docker exec pawabase-recovery recovery"
 print(sh(f"{tool} rebuild {good}"))
 stop = "docker stop -t 30 pawabase" if ENGINE == "sqlite" else ". docker/vm/lib.sh; $COMPOSE stop -t 20 $($COMPOSE config --services | grep -vx -e db -e cache)"
 sh(stop)
