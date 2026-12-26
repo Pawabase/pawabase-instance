@@ -19,6 +19,9 @@ Notable changes to the instance. The format follows [Keep a Changelog](https://k
 - **Go back to any minute.** A project's own server can keep every change of its database, on Postgres and on SQLite, and take it back to a moment in the last days (`docker/vm/recovery.sh`). The past is rebuilt beside the running project, which is away only while the two change places, and a restore can be undone. In Studio it is on the Backups page; on Pawabase Cloud it comes with the paid plans.
 - **A Postgres image of our own, `postgres`**, in place of `pgvector/pgvector:pg16`: the same programs (Postgres 16 with pgvector, on the same Debian) without a compiler, Perl and a package manager. 96 MB to download, from 171, with the recovery tools in it. Existing data stays as it is; the database restarts once, when `deploy` is updated.
 - **Postgres takes less memory.** Its cache is a sixteenth of the server's memory, from a fifth: on 4 GB that is 256 MB, from about 800. In our test (a 900 MB database) it was as fast. `PG_SHARED_BUFFERS` in `.env` still sets it.
+- **Small servers run the services in one container.** On one or two CPUs the eight services share their processes, one for each CPU, in a new image, `services`: 5 containers instead of 12, and about 170 MB to download instead of about 1 GB. A server decides when it starts, and changes when it is given more CPUs. `PAWABASE_GROUPED=yes` or `no` in `.env` decides instead. It updates as one part, `pawabase`, without stopping. Servers from before keep their containers.
+- With several shared processes, Functions runs in the first of them instead of in one of its own, also in the all-in-one image.
+- The gateway gives a service two seconds to take a connection, from thirty, so a request made during an update does not hang.
 - An import from Supabase or Appwrite that stopped half way says so and can be started again.
 
 ## 1.5.0: sign-in email through Cloud (2026-12-26)
