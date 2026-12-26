@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs, apps/functions, apps/recovery]
+        app: [packages/gatekit, apps/idhub, apps/realtime, apps/control, apps/logs, apps/functions, apps/postgres]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -47,8 +47,8 @@ jobs:
       matrix: {engine: [postgres, sqlite]}
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -q -f apps/recovery/Dockerfile -t pawabase/recovery:dev .
-      - run: bash apps/recovery/tests/live.sh ${{ matrix.engine }}
+      - run: docker build -q -f apps/postgres/Dockerfile -t pawabase/postgres:dev .
+      - run: bash apps/postgres/tests/live.sh ${{ matrix.engine }}
         timeout-minutes: 6
 
   # All services in one process, really started.

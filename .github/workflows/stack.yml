@@ -128,9 +128,10 @@ jobs:
               for name in FLOWRUN_DB_PASSWORD FLOWRUN_SERVICE_KEY; do echo "$name=$(openssl rand -hex 16)"; done   # 1.5.0 and older do not start without
             fi; } > /opt/pawabase/.env
           cp -a compose.yml docker /opt/pawabase/ && jq -r .version docker/vm/release.json > /opt/pawabase/RELEASE
-          docker build -q -f apps/recovery/Dockerfile -t "pawabase/recovery:$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" .
-          [ "$(sed -n 's/^RECOVERY_VERSION=//p' docker/vm/lib.sh)" = "$(jq -r .version apps/recovery/release.json)" ]
-          if [ "${{ matrix.engine }}" = postgres ]; then   # a part that is not out yet is built from here
+          [ "$(grep -om1 'postgres:[0-9][0-9.]*' compose.yml)" = "postgres:$(jq -r .version apps/postgres/release.json)" ]
+          PARTS="$PARTS postgres"   # the database's image; on SQLite it only keeps the history
+          if [ "${{ matrix.engine }}" = sqlite ]; then docker build -q -f apps/postgres/Dockerfile -t "pawabase/postgres:$(jq -r .version apps/postgres/release.json)" .
+          else   # a part that is not out yet is built from here
             for part in $PARTS; do
               image="pawabase/$part:$(jq -r .version "apps/$part/release.json")"
               docker manifest inspect "$image" >/dev/null 2>&1 || { echo "building $image"; docker build -q -f "apps/$part/Dockerfile" -t "$image" .; docker tag "$image" "localhost:5000/${image#*/}"; missing=yes; }
@@ -141,7 +142,6 @@ jobs:
                 tag="$part:$(jq -r .version "apps/$part/release.json")"
                 docker image inspect "pawabase/$tag" >/dev/null 2>&1 || docker pull -q "pawabase/$tag"; docker tag "pawabase/$tag" "localhost:5000/$tag"; docker push -q "localhost:5000/$tag"
               done
-              recovery="recovery:$(jq -r .version apps/recovery/release.json)"; docker tag "pawabase/$recovery" "localhost:5000/$recovery"
               echo DOCKERHUB_ORG=localhost:5000 >> /opt/pawabase/.env
             fi
           fi
